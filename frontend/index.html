@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Handwritten Digit Recognition (PyTorch)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 p-6">
+  <div class="max-w-3xl mx-auto space-y-6">
+    <header class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <h1 class="text-2xl font-bold">Handwritten Digit Recognizer</h1>
+      <span class="text-sm text-slate-400">MNIST Test Accuracy: <strong id="accLabel" class="text-emerald-400">--</strong></span>
+    </header>
+
+    <div id="errorBox" class="hidden bg-rose-950 border border-rose-700 text-rose-200 px-4 py-2 rounded text-sm"></div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <!-- Drawing Pad -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col items-center space-y-4">
+        <p class="text-xs text-slate-400">Draw a single digit (0–9) in the center box</p>
+        <canvas id="pad" width="224" height="224" class="bg-black border-2 border-slate-700 rounded-lg cursor-crosshair touch-none"></canvas>
+        <div class="flex gap-3 w-full">
+          <button id="clearBtn" type="button" class="flex-1 bg-slate-800 hover:bg-slate-700 py-2 rounded-lg text-sm">Clear</button>
+          <button id="predictBtn" type="button" class="flex-1 bg-indigo-600 hover:bg-indigo-500 py-2 rounded-lg text-sm font-medium">Recognize</button>
+        </div>
+      </section>
+
+      <!-- Prediction & Probabilities -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div class="flex items-baseline justify-between">
+          <span class="text-sm text-slate-400">Predicted Digit</span>
+          <span id="predDigit" class="text-4xl font-bold text-indigo-400">--</span>
+        </div>
+        <div id="probBars" class="space-y-1.5 text-xs"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:8000";
+    const canvas = document.getElementById("pad");
+    const ctx = canvas.getContext("2d");
+    let drawing = false;
+
+    function resetCanvas() {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 18;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+    }
+
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const point = e.touches ? e.touches[0] : e;
+      return { x: point.clientX - rect.left, y: point.clientY - rect.top };
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      drawing = true;
+      const { x, y } = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!drawing) return;
+      const { x, y } = getPos(e);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    });
+    window.addEventListener("pointerup", () => (drawing = false));
+
+    function renderBars(probs = Array(10).fill(0)) {
+      probBars.innerHTML = probs.map((p, digit) => {
+        const pct = (p * 100).toFixed(1);
+        return `
+          <div class="flex items-center gap-2">
+            <span class="w-4 font-mono text-slate-300">${digit}</span>
+            <div class="flex-1 bg-slate-950 rounded h-3 overflow-hidden">
+              <div class="bg-indigo-500 h-full transition-all" style="width: ${pct}%"></div>
+            </div>
+            <span class="w-12 text-right text-slate-400">${pct}%</span>
+          </div>`;
+      }).join("");
+    }
+
+    clearBtn.addEventListener("click", () => {
+      resetCanvas();
+      predDigit.textContent = "--";
+      renderBars();
+    });
+
+    predictBtn.addEventListener("click", async () => {
+      errorBox.classList.add("hidden");
+      try {
+        const res = await fetch(`${API}/predict`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image_data: canvas.toDataURL("image/png") }),
+        });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        predDigit.textContent = `${data.digit} (${(data.confidence * 100).toFixed(1)}%)`;
+        renderBars(data.probabilities);
+      } catch {
+        errorBox.textContent = "Cannot connect to FastAPI at http://127.0.0.1:8000.";
+        errorBox.classList.remove("hidden");
+      }
+    });
+
+    async function init() {
+      resetCanvas();
+      renderBars();
+      try {
+        const res = await fetch(`${API}/metrics`);
+        const data = await res.json();
+        accLabel.textContent = `${(data.test_accuracy * 100).toFixed(2)}%`;
+      } catch {
+        errorBox.textContent = "FastAPI server is offline on port 8000.";
+        errorBox.classList.remove("hidden");
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

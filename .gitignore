@@ -1,0 +1,9 @@
+cd C:\Users\hp\digit-recognizer
+Set-Content -Path .gitignore -Encoding utf8 -Value @'
+.venv/
+__pycache__/
+*.py[cod]
+backend/data/
+.vscode/
+'@
+pip freeze > requirements.txt
